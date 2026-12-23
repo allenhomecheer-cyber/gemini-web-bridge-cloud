@@ -83,6 +83,7 @@ class CookieConfig(BaseModel):
     secure_1psid: str
     secure_1psidts: str = ""
     secure_1psidcc: str = ""
+    cookies: Optional[List[Dict[str, Any]]] = None
 
 class SunoCookieConfig(BaseModel):
     cookie: Optional[str] = ""
@@ -210,7 +211,16 @@ async def init_gemini_client():
         psidcc = cfg.get("secure_1psidcc", "")
         if psidcc:
             client._cookies.set("__Secure-1PSIDCC", psidcc, domain=".google.com", secure=True)
-        await client.init()
+        extra_cookies = cfg.get("cookies") or []
+        if extra_cookies:
+            for ck in extra_cookies:
+                name = ck.get("name")
+                value = ck.get("value")
+                domain = ck.get("domain") or ".google.com"
+                if name and value:
+                    client._cookies.set(name, value, domain=domain, secure=bool(ck.get("secure", True)))
+            print(f"🍪 已載入完整瀏覽器 Cookie ({len(extra_cookies)} 筆)")
+        await asyncio.wait_for(client.init(), timeout=45)
         is_initialized = True
         print("✅ Gemini WebAPI 客戶端初始化成功！")
         return True
@@ -518,6 +528,11 @@ async def generate_video(req: VideoGenRequest):
                             video_path = save_res.get("video") if isinstance(save_res, dict) else str(save_res)
                             with open(video_path, "rb") as f:
                                 vid_bytes = f.read()
+                            if req.response_format == "binary":
+                                return Response(content=vid_bytes, media_type="video/mp4", headers={
+                                    "X-Gemini-Title": getattr(vid, 'title', 'gemini_veo.mp4'),
+                                    "X-Gemini-Filename": filename
+                                })
                             vid_b64 = base64.b64encode(vid_bytes).decode("utf-8")
                             return {
                                 "status": "success",
